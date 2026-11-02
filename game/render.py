@@ -11,6 +11,7 @@ from . import assets as A
 from . import hud as HUD
 
 TAU = math.tau
+FOG_SEE = 17.0                    # how far (tiles) you can see the edge mist
 LEVELS = [0.10, 0.22, 0.38, 0.56, 0.78, 1.0]
 
 
@@ -42,13 +43,19 @@ class Renderer:
         self.graves = [A.gravestone(i) for i in range(3)]
         self.rocks = [A.rock(i) for i in range(3)]
         self.mush = [A.mushrooms(i) for i in range(2)]
+        self.bushes = [A.bush(i) for i in range(3)]
+        self.ferns = [A.fern(i) for i in range(3)]
+        self.brambles = [A.bramble(i) for i in range(2)]
         self.logs = [A.fallen_log(i) for i in range(2)]
         self.stumps = [A.stump(i) for i in range(2)]
-        self.landmarks = {"shrine": A.shrine(), "stones": A.stones(), "ring": A.mushroom_ring()}
+        self.setp = {"truck": (A.broken_truck(), 1.65), "tent": (A.tent(), 0.8), "campfire": (A.campfire(), 0.35), "well": (A.well(), 1.4),
+                     "scarecrow": (A.scarecrow(), 2.0), "signpost": (A.signpost(), 1.5), "crates": (A.crates(), 0.75)}
+        self.note_s, self.flask_s = A.note_sprite(), A.flask_sprite()
+        self.landmarks = {"shrine": A.shrine(), "stones": A.stones(), "ring": A.mushroom_ring(), "altar": A.altar()}
         self.grassy = [A.grass_tuft(i) for i in range(4)]
         self.lamp = A.lantern_post()
         self.wraith = [A.wraith(i) for i in range(4)]
-        self.glow = {name: A.make_glow(96, col, 2.0) for name, col in (("orange", (255, 170, 70)), ("blue", (110, 180, 255)), ("red", (255, 40, 70)), ("green", (90, 230, 150)), ("print", (80, 190, 205)))}
+        self.glow = {name: A.make_glow(96, col, 2.0) for name, col in (("orange", (255, 170, 70)), ("blue", (110, 180, 255)), ("red", (255, 40, 70)), ("green", (90, 230, 150)), ("print", (80, 190, 205)), ("moon", (140, 170, 225)), ("path", (120, 96, 60)), ("pale", (240, 232, 190)))}
         self.cache, self.gcache = {}, {}
         self.minimap = None
         self.blend = 0.0                       # smooth sprint field-of-view change
@@ -117,9 +124,12 @@ class Renderer:
                     k = int(150 * (yy / 63) ** 2.2 * edge ** 1.5)
                     beam.set_at((xx, yy), (k, int(k * 0.72), int(k * 0.3)))
             self._beam = beam
-        for it in w.items:
+        targets = [(it, C.NEAR_RANGE) for it in w.items]
+        if w.stage == "altar":                                                       # during the finale the Heart has a beacon from anywhere
+            targets.append((w.f.altar, 40.0))
+        for it, lim_ in targets:
             d = math.hypot(it[0] - w.px, it[1] - w.py)
-            if d > C.NEAR_RANGE or d < 0.8:
+            if d > lim_ or d < 0.8:
                 continue
             a = math.atan2(it[1] - w.py, it[0] - w.px) - w.pa
             a = math.atan2(math.sin(a), math.cos(a))
@@ -127,7 +137,7 @@ class Renderer:
                 continue
             S = min(H * 3.0, H / max(0.35, d * math.cos(a)) * 0.9)
             x, gy = (a / fov + 0.5) * W, hy + 0.45 * S
-            al = clamp(1 - d / C.NEAR_RANGE, 0, 1) ** 0.7
+            al = clamp(1 - d / lim_, 0, 1) ** 0.7
             bw = max(10, int(S * 0.34))
             gh = max(8, int(gy - 4))
             beam = pygame.transform.smoothscale(self._beam, (bw, gh))
@@ -138,6 +148,72 @@ class Renderer:
                 dim.fill((int(255 * lvl),) * 3)
                 beam.blit(dim, (0, 0), special_flags=pygame.BLEND_RGB_MULT)
             self.canvas.blit(beam, (x - bw / 2, 0), special_flags=pygame.BLEND_RGB_ADD)
+
+    def _fogcol(self, o, t, now, hy):
+        """One vertical strip of the edge mist. Opaque at the bottom, with a soft billowing top that rolls slowly."""
+        i, NS, cosd, hit, axis = o
+        W, H = self.W, self.H
+        if not hasattr(self, "_fog"):
+            col = pygame.Surface((1, 96), pygame.SRCALPHA)
+            for yy in range(96):
+                a = int(255 * min(1.0, (1 - ((95 - yy) / 95) ** 1.7) * 1.15))        # solid at the ground, fading out towards the top
+                col.set_at((0, yy), (62, 78, 104, a))
+            self._fog = col
+        dp = max(0.35, t * cosd)
+        S = min(H * 3.0, H / dp * 0.9)
+        gy = hy + 0.45 * S
+        u = hit * (0.55 if axis else 0.5) + now * 0.05
+        bill = 1.0 + 0.30 * math.sin(u * 1.3) + 0.18 * math.sin(u * 3.1 + 1.3) + 0.09 * math.sin(u * 7.3)       # round, rolling lumps along the top
+        top = gy - 6.5 * S * bill
+        x0, x1 = int(i * W / NS), int((i + 1) * W / NS)
+        hh = int(gy - top) + int(0.2 * S) + 2
+        if hh <= 2 or x1 <= x0:
+            return
+        strip = pygame.transform.scale(self._fog, (x1 - x0, hh))
+        shade = int(255 * (0.86 + 0.14 * math.sin(u * 2.3 + 0.7) * math.sin(u * 0.9 + now * 0.08)))        # mottled, so it reads as cloud rather than a flat wall
+        strip.fill((shade, shade, min(255, shade + 8), 255), special_flags=pygame.BLEND_RGBA_MULT)
+        strip.set_alpha(int(255 * clamp((FOG_SEE - t) / (FOG_SEE - 7.0), 0.0, 1.0)))     # fully solid within 7 tiles, thinning out to 17
+        self.canvas.blit(strip, (x0, top))
+
+    def _trails(self, w, now, hy, fov, rng):
+        """Worn paths between the start and the glades: a soft pale strip on the ground."""
+        W, H = self.W, self.H
+        lim = min(rng * 1.4, 14.0)
+        for (x, y) in w.f.trail_pts:
+            d = math.hypot(x - w.px, y - w.py)
+            if d < 0.7 or d > lim:
+                continue
+            a = math.atan2(y - w.py, x - w.px) - w.pa
+            a = math.atan2(math.sin(a), math.cos(a))
+            if abs(a) > fov / 2 + 0.25:
+                continue
+            S = min(H * 3.0, H / max(0.35, d * math.cos(a)) * 0.9)
+            sx, gy = (a / fov + 0.5) * W, hy + 0.45 * S
+            lvl = clamp((1 - d / lim) * 0.9, 0.04, 0.5)
+            g = self._glow("path", max(8, 1.7 * S), lvl)
+            g = pygame.transform.scale(g, (g.get_width(), max(2, int(g.get_height() * 0.2))))
+            self.canvas.blit(g, (sx - g.get_width() // 2, gy - g.get_height() // 2), special_flags=pygame.BLEND_RGB_ADD)
+
+    def _glade_light(self, w, now, hy, fov, rng):
+        """Moonlight pooling on the ground in each glade, so a clearing reads as a lit place."""
+        W, H = self.W, self.H
+        for (gx, gy_, kind) in w.f.glades:
+            d = math.hypot(gx - w.px, gy_ - w.py)
+            if d > rng * 1.8:
+                continue
+            a = math.atan2(gy_ - w.py, gx - w.px) - w.pa
+            a = math.atan2(math.sin(a), math.cos(a))
+            if abs(a) > fov / 2 + 0.7:
+                continue
+            S = min(H * 3.0, H / max(0.35, d * math.cos(a)) * 0.9)
+            sx, gy = (a / fov + 0.5) * W, hy + 0.45 * S
+            lvl = clamp((1 - d / (rng * 1.8)) * 1.25, 0, 0.9) * (0.9 + 0.1 * math.sin(now * 0.8 + gx))
+            if d < 3.0:
+                lvl *= clamp((d - 0.5) / 2.5, 0.3, 1.0)
+            islit = any(abs(gx - a_) < 0.01 and abs(gy_ - b_) < 0.01 for a_, b_ in w.lit)
+            g = self._glow("orange" if islit else "moon", min(2400, (2 * C.SHRINE_SAFE if islit else 6.8) * S), min(1.0, lvl * (1.3 if islit else 1.0)))
+            g = pygame.transform.scale(g, (g.get_width(), max(2, int(g.get_height() * 0.18))))
+            self.canvas.blit(g, (sx - g.get_width() // 2, gy - g.get_height() // 2), special_flags=pygame.BLEND_RGB_ADD)
 
     def _ponds(self, w, now, hy, fov, rng):
         """Still pools on the ground: dark water that catches a little moonlight. Scenery only."""
@@ -187,7 +263,7 @@ class Renderer:
         sprint = 1.0 if w.sprinting else 0.0
         self.blend += (sprint - self.blend) * 0.08
         fov = C.FOV * (1 + 0.08 * self.blend)                                   # the view widens a little when you sprint
-        hy = H * 0.5 + math.sin(w.bob) * (4 + 5 * self.blend)                   # head bob
+        hy = H * 0.5 + math.sin(w.bob) * (4 + 5 * self.blend) + w.pitch * H * 0.2   # head bob + looking up or down
         rng = max(3.0, w.view_range)
 
         cv.fill((2, 5, 6))
@@ -197,6 +273,8 @@ class Renderer:
         self._pano(self.horizon, w.pa, int(hy - self.horizon.get_height() + 10), 1.0)
         self._pano(self.mist, w.pa, int(hy - self.H * 0.13), 1.15, now * 0.006, 110)
 
+        self._trails(w, now, hy, fov, rng)
+        self._glade_light(w, now, hy, fov, rng)
         self._ponds(w, now, hy, fov, rng)
         if HUD.has(w, "trail"):
             self._footprints(w, now, hy, fov, rng)
@@ -210,8 +288,10 @@ class Renderer:
             if 0.25 < d < rng:
                 todo.append((d, "tree", t))
         for p in f.props:
+            if p.kind == "altar" and not C.ALTAR:
+                continue
             d = math.hypot(p.x - w.px, p.y - w.py)
-            if 0.25 < d < (rng * 1.7 if p.kind in self.landmarks else rng):
+            if 0.25 < d < ((70 if (p.kind == "altar" and w.stage == "altar") else rng * 1.7) if p.kind in self.landmarks else rng):
                 todo.append((d, p.kind, p))
         gr = min(rng * 0.8, 7.0)
         for p in f.grass:
@@ -219,6 +299,15 @@ class Renderer:
                 d = math.hypot(p.x - w.px, p.y - w.py)
                 if 0.4 < d < gr:
                     todo.append((d, "grass", p))
+        if w.phase == "play" and not w.practice:
+            for n in w.notes:
+                d = math.hypot(n[0] - w.px, n[1] - w.py)
+                if 0.25 < d < rng * 1.1:
+                    todo.append((d, "note", n))
+            for n in w.flasks:
+                d = math.hypot(n[0] - w.px, n[1] - w.py)
+                if 0.25 < d < rng * 1.1:
+                    todo.append((d, "flask", n))
         lr = rng * C.LANTERN_SEE
         for it in w.items if w.phase == "play" else [list(l) for l in f.lanterns]:
             d = math.hypot(it[0] - w.px, it[1] - w.py)
@@ -226,13 +315,27 @@ class Renderer:
                 todo.append((d, "lantern", it))
         if w.shadow_on:
             todo.append((math.hypot(w.sx - w.px, w.sy - w.py), "shadow", None))
+        NS = 110                                                                  # the map edge: a solid bank of mist you cannot see through
+        for i in range(NS):
+            ra = w.pa + ((i + 0.5) / NS - 0.5) * fov * 1.04
+            cx, cy = math.cos(ra), math.sin(ra)
+            tx = ((f.w - w.px) / cx if cx > 1e-6 else (-w.px) / cx if cx < -1e-6 else 1e9)
+            ty = ((f.h - w.py) / cy if cy > 1e-6 else (-w.py) / cy if cy < -1e-6 else 1e9)
+            tb = min(tx, ty) - 0.2
+            if tb < FOG_SEE:
+                hit = w.px + cx * min(tx, ty) if tx < ty else w.py + cy * min(tx, ty)     # where along the edge this ray lands (for the billowing top)
+                todo.append((tb, "fog", (i, NS, math.cos(ra - w.pa), hit, 1 if tx < ty else 0)))
+        self._inside_fog = 0.0
         todo.sort(key=lambda e: -e[0])
 
         for d, kind, o in todo:
+            if kind == "fog":
+                self._fogcol(o, max(0.3, d), now, hy)
+                continue
             if kind == "shadow":
                 ox, oy = w.sx, w.sy
             else:
-                ox, oy = (o[0], o[1]) if kind == "lantern" else (o.x, o.y)
+                ox, oy = (o[0], o[1]) if kind in ("lantern", "note", "flask") else (o.x, o.y)
             a = math.atan2(oy - w.py, ox - w.px) - w.pa
             a = math.atan2(math.sin(a), math.cos(a))
             if abs(a) > fov / 2 + 0.5:
@@ -263,20 +366,46 @@ class Renderer:
                 cv.blit(s, (x - s.get_width() / 2, gy - s.get_height() + 0.03 * S))
             elif kind in self.landmarks:                                          # landmarks: seen from further away than ordinary scenery
                 al = clamp(1 - d / (rng * 1.7), 0, 1)
+                if kind == "altar" and w.stage == "altar":
+                    al = max(al, 0.75)                                          # the Heart can be seen from anywhere during the finale
                 if al <= 0.04:
                     continue
-                hh = min(1500, {"shrine": 2.3, "stones": 1.5, "ring": 0.95}[kind] * S)
+                hh = min(1500, {"shrine": 2.3, "stones": 1.5, "ring": 0.95, "altar": 2.6}[kind] * S)
                 s = self._scaled((kind, 0), self.landmarks[kind], hh, clamp(al * 1.4, 0.3, 1.0))
                 cv.blit(s, (x - s.get_width() / 2, gy - s.get_height() + 0.04 * S))
-                col = {"shrine": "blue", "stones": "orange", "ring": "green"}[kind]
-                self._add_glow(col, int(x), int(gy - hh * 0.45), 1.5 * S, 0.45 * al)
-            elif kind in ("grave", "rock", "mush", "log", "stump"):
+                col = {"shrine": "blue", "stones": "orange", "ring": "green", "altar": "orange"}[kind]
+                islit = (w.stage == "altar") if kind == "altar" else any(abs(gx_ - o.x) < 0.01 and abs(gy_ - o.y) < 0.01 for gx_, gy_ in w.lit)
+                self._add_glow(col, int(x), int(gy - hh * 0.45), (2.6 if islit else 1.5) * S, (0.95 if islit else 0.45) * al)
+                if islit:
+                    self._add_glow("orange", int(x), int(gy - hh * 0.2), 1.6 * S, 0.5 * al)
+                if kind == "altar":                                             # one niche lights for each lantern you have found; the bowl blazes as it is lit
+                    for k_ in range(w.found):
+                        nx_ = x + ((k_ % 3) - 1) * 0.115 * s.get_width() * 0.62
+                        ny_ = gy - hh * (0.62 if k_ < 3 else 0.50)
+                        self._add_glow("orange", int(nx_), int(ny_), 0.28 * S, 0.9 * al)
+                    self._add_glow("orange", int(x), int(gy - hh * 0.8), (0.9 + 2.4 * w.altar_p) * S, min(1.0, (0.4 + w.altar_p) * al))
+            elif kind in ("grave", "rock", "mush", "log", "stump", "bush", "fern", "bramble"):
                 if light < 0.07:
                     continue
-                lst, hf = {"grave": (self.graves, 0.8), "rock": (self.rocks, 0.3), "mush": (self.mush, 0.4), "log": (self.logs, 0.3), "stump": (self.stumps, 0.55)}[kind]
+                lst, hf = {"grave": (self.graves, 0.8), "rock": (self.rocks, 0.3), "mush": (self.mush, 0.4), "log": (self.logs, 0.3), "stump": (self.stumps, 0.55), "bush": (self.bushes, 0.42), "fern": (self.ferns, 0.38), "bramble": (self.brambles, 0.5)}[kind]
                 idx = int(o.v * 997) % len(lst)
                 s = self._scaled((kind, idx), lst[idx], min(900, hf * S), light)
                 cv.blit(s, (x - s.get_width() / 2, gy - s.get_height() + 0.04 * S))
+            elif kind in self.setp:
+                if light < 0.07:
+                    continue
+                spr, hf = self.setp[kind]
+                s = self._scaled((kind, 0), spr, min(1100, hf * S), light)
+                cv.blit(s, (x - s.get_width() / 2, gy - s.get_height() + 0.04 * S))
+                if kind == "campfire":
+                    self._add_glow("orange", int(x), int(gy - 0.12 * S), 0.7 * S * (0.85 + 0.15 * math.sin(now * 7 + o.x * 3)), 0.55 * light)
+            elif kind in ("note", "flask"):
+                al = clamp(1 - d / (rng * 1.1), 0, 1)
+                spr, hf = (self.note_s, 0.22) if kind == "note" else (self.flask_s, 0.34)
+                s = self._scaled((kind, 0), spr, min(500, hf * S), 1.0)
+                bob = math.sin(now * 2.4 + o[0] * 5) * 0.03 * S
+                cv.blit(s, (x - s.get_width() / 2, gy - s.get_height() - 0.14 * S + bob))
+                self._add_glow("pale" if kind == "note" else "orange", int(x), int(gy - 0.2 * S + bob), (0.7 if kind == "note" else 0.9) * S, clamp(al * 1.4, 0.15, 0.9) * (0.75 + 0.25 * math.sin(now * 3 + o[1] * 4)))
             elif kind == "lantern":
                 al = clamp(1 - d / lr, 0, 1)
                 if al <= 0.02:
@@ -327,7 +456,7 @@ class Renderer:
         cold = w.shadow_close if HUD.has(w, "cold") else 0.0
         cracks = int((100 - w.health) / 25 + 0.01) if HUD.has(w, "cracks") else 0
         flick = 0.9 + (0.1 + 0.25 * cold) * math.sin(now * (13 + 22 * cold))
-        warm = w.near if HUD.has(w, "glow") else 0.0
+        warm = min(1.0, (w.near if HUD.has(w, "glow") else 0.0) + w.channel * 0.8)
         lit = (0.6 + 0.4 * rng / C.VIEW_RANGE) * flick * (1 - 0.14 * cracks) * ((0.45 + 1.4 * warm) if HUD.has(w, "glow") else 1.0)     # diegetic: dim and small when no lantern is near, big and bright when one is
         k = 1.3 + (0.35 * warm if HUD.has(w, "glow") else 0.1)                                                                           # the held lantern grows as you get warmer
         lx, ly = W - 130 + math.sin(w.bob * 0.5) * 3, H - 80 + abs(math.sin(w.bob)) * 5
@@ -376,6 +505,11 @@ class Renderer:
                 oy = H - 128 - math.sin(i * 0.9) * 30 + math.sin(now * 3 + i) * 3
                 self._add_glow("orange", int(ox), int(oy), 54, 0.9)
                 pygame.draw.circle(cv, (255, 236, 200), (int(ox), int(oy)), 5)
+            for i in range(len(w.lit)):                 # a cool blue light for each shrine you have lit
+                ox = W - 130 + math.cos(i * 0.9 + 0.2) * 66
+                oy = H - 60 + math.sin(i * 0.9) * 14 + math.sin(now * 3 + i) * 3
+                self._add_glow("blue", int(ox), int(oy), 50, 0.9)
+                pygame.draw.circle(cv, (225, 240, 255), (int(ox), int(oy)), 5)
 
     # ------------------------------------------------------------------ final frame
     def present(self, w, now, hud_on=True):
@@ -395,5 +529,20 @@ class Renderer:
             scr.blit(tint, (0, 0))
         rx, ry = random.randrange(0, W), random.randrange(0, H)               # film grain
         scr.blit(self.grain, (0, 0), pygame.Rect(rx, ry, W, H))
+        if w.surge > 0.02:                                                     # the fog surges in
+            v = pygame.Surface((W, H), pygame.SRCALPHA)
+            v.fill((60, 74, 100, int(105 * w.surge)))
+            scr.blit(v, (0, 0))
+        age = w.t - w.msg_t
+        if w.msg and 0 <= age < 6.0 and w.phase == "play":                      # a story line, identical in both conditions
+            a_ = clamp(min(age / 0.6, (6.0 - age) / 1.2), 0, 1)
+            m_ = self.fonts["m"].render(w.msg, True, (240, 232, 210))
+            m_.set_alpha(int(255 * a_))
+            scr.blit(m_, m_.get_rect(midtop=(W // 2, int(H * 0.23))))
+        if hud_on and w.hint and w.phase == "play":                            # same hint in both conditions
+            msg = self.fonts["m"].render("Hold F to relight", True, (255, 226, 170))
+            scr.blit(msg, msg.get_rect(midbottom=(W // 2, H - 180)))
         if hud_on:
             HUD.draw_hud(scr, w, self.fonts, self.minimap, C.FOV, now)
+            if w.phase == "play":
+                HUD.draw_stamina(scr, w, self.fonts)

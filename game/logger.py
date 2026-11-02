@@ -8,8 +8,7 @@ import sys
 import json
 import time
 
-COLUMNS = ["participant", "build", "round", "order", "hudCondition", "map", "startedAt", "durationSec", "result", "lanternsFound",
-           "lanternsTotal", "firstLanternSec", "distance", "pauses", "tilesVisited", "hits", "shadowCloseSec", "sprintSec", "exhaustions"]
+COLUMNS = ["participant", "build", "round", "order", "hudCondition", "map", "startedAt", "durationSec", "result", "lanternsFound", "lanternsTotal"]
 WEB = sys.platform == "emscripten"
 
 

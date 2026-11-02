@@ -1,10 +1,14 @@
-"""hud.py: the two HUD conditions give the SAME four kinds of information in different ways:
+"""hud.py. Current study design: both conditions draw the same panels (count, health, warmth, timer, DANGER); the mini-map
+is the only difference. The table below is the OLD diegetic-vs-full design, kept for reference (those flags still exist in render.py).
+
+   The two old HUD conditions gave the SAME four kinds of information in different ways:
 
    Information               Full on-screen HUD        Built into the world (diegetic)
    Progress                  count (counter)           orbs (a light beside your lantern for each lantern found)
    Health                    health (bar)              blood (red mist) + cracks (your lantern cracks and dims)
    Shadow near               warn (DANGER panel)       cold (blue frost + cold flame + whispers) + ping (heartbeat)
    Where you have been       map (explored ground)     trail (faintly glowing footprints)
+   Shrines lit               shrines (counter)         blue lights beside the lantern
    Lantern nearby            near (warmth bar) + compass   glow (lantern brightens) + beacon (faint shaft of light)
 
 NEITHER condition points at the lanterns or the shadow, so the HUD does not make the task easier or harder.
@@ -12,20 +16,6 @@ Conditions are lists of these feature names in config.py."""
 import math
 import pygame
 from . import config as C
-
-LEGEND = {
-    "full": ["Counter (top left): lanterns found out of the total.",
-             "Health bar (under the counter).",
-             "Mini-map (top right): the trees, the ground you have covered, and you (white arrow).",
-             "Warmth bar (under the health bar): fills as the nearest lantern gets closer. Once a lantern is close, a compass arrow (top centre) points to it.",
-             "DANGER panel (bottom): the shadow is close."],
-    "world": ["Small lights beside your lantern: one for each lantern found.",
-              "Faintly glowing footprints show where you have been.",
-              "Your lantern burns brighter as a lost lantern gets closer. Once one is close, a faint shaft of light rises from it into the sky.",
-              "SHADOW NEAR: your flame turns cold blue, frost creeps in at the edges, whispers and a heartbeat grow.",
-              "HURT: red mist at the edges, and your lantern cracks and dims. Red = damage. Blue = the shadow is close."],
-}
-
 
 def has(w, feature):
     return feature in w.flags
@@ -53,10 +43,10 @@ def rot(points, ang, cx, cy):
 
 
 class MiniMap:
-    """Navigation aid only: trees, the ground you have covered, and you. It does NOT show lanterns or the shadow."""
+    """Navigation aid: trees, the ground you have covered, which way you face, and lanterns you have already relit. It does NOT show unfound lanterns or the shadow."""
     def __init__(self, forest):
         self.f = forest
-        self.k = max(3, int(210 / forest.w))
+        self.k = max(4, int(260 / forest.w))
         self.w, self.h = forest.w * self.k, forest.h * self.k
         self.base = pygame.Surface((self.w, self.h), pygame.SRCALPHA)
         for t in forest.trees:
@@ -74,11 +64,16 @@ class MiniMap:
         Y = lambda v: y0 + v * self.k
         for (tx, ty) in w.explored:                                  # explored ground, a soft glow
             pygame.draw.rect(surface, (60, 78, 100), (x0 + tx * self.k, y0 + ty * self.k, self.k, self.k))
-        pygame.draw.polygon(surface, (255, 255, 255), rot([(9, 0), (-6, -6), (-6, 6)], w.pa, X(w.px), Y(w.py)))   # you: arrow
+        for (lx, ly) in w.collected:                                  # lanterns already relit
+            pygame.draw.circle(surface, (255, 190, 90), (int(X(lx)), int(Y(ly))), 4)
+        a = w.pa                                                       # you: a clear arrow showing the way you face (no extra line)
+        pygame.draw.polygon(surface, (255, 255, 255), rot([(12, 0), (-8, -8), (-4, 0), (-8, 8)], a, X(w.px), Y(w.py)))
         ky = y0 + self.h + 12
         text(surface, fonts["s"], "you", (x0, ky), (255, 255, 255), shadow=False)
-        pygame.draw.rect(surface, (60, 78, 100), (x0 + 48, ky + 3, 10, 10))
-        text(surface, fonts["s"], "explored", (x0 + 64, ky), (170, 185, 210), shadow=False)
+        pygame.draw.rect(surface, (60, 78, 100), (x0 + 40, ky + 3, 10, 10))
+        text(surface, fonts["s"], "explored", (x0 + 56, ky), (170, 185, 210), shadow=False)
+        pygame.draw.circle(surface, (255, 190, 90), (x0 + 142, ky + 8), 4)
+        text(surface, fonts["s"], "relit", (x0 + 152, ky), (170, 185, 210), shadow=False)
 
 
 def draw_hud(surface, w, fonts, minimap, fov, t):
@@ -97,6 +92,26 @@ def draw_hud(surface, w, fonts, minimap, fov, t):
         pygame.draw.circle(surface, (120, 135, 165), (cx, cy), 40, 2)
         rel = math.atan2(w.nearest[1] - w.py, w.nearest[0] - w.px) - w.pa
         pygame.draw.polygon(surface, (255, 169, 77), rot([(0, -28), (-17, 18), (0, 9), (17, 18)], rel, cx, cy))
+    if has(w, "arrow") and w.nearest and w.stage == "lanterns":      # study 'arrow': always points at the nearest lantern still to find
+        cx, cy = W // 2, 62
+        pygame.draw.circle(surface, (4, 6, 12), (cx, cy), 40)
+        pygame.draw.circle(surface, (120, 135, 165), (cx, cy), 40, 2)
+        rel = math.atan2(w.nearest[1] - w.py, w.nearest[0] - w.px) - w.pa
+        pygame.draw.polygon(surface, (255, 169, 77), rot([(0, -31), (-15, -5), (-6, -5), (-6, 24), (6, 24), (6, -5), (15, -5)], rel, cx, cy))   # clear arrow: head and shaft
+        pygame.draw.polygon(surface, (255, 235, 190), rot([(0, -31), (-15, -5), (15, -5)], rel, cx, cy))                                     # brighter head so the tip is obvious
+    if has(w, "relightbar") and w.channel > 0:
+        panel(surface, pygame.Rect(W // 2 - 110, H - 130, 220, 40), 200)
+        text(surface, fonts["s"], "Lighting" if w.stage == "altar" else "Relighting", (W // 2 - 98, H - 122), shadow=False)
+        pygame.draw.rect(surface, (50, 52, 60), (W // 2 - 8, H - 122, 106, 16), border_radius=5)
+        pygame.draw.rect(surface, (255, 169, 77), (W // 2 - 8, H - 122, int(106 * min(1.0, w.channel)), 16), border_radius=5)
+    if has(w, "timer"):
+        left = max(0, (C.TIME_LIMIT if not w.practice else 90) - w.t)
+        panel(surface, pygame.Rect(16, 154, 210, 34))
+        text(surface, fonts["s"], "Time left", (28, 162), shadow=False)
+        text(surface, fonts["m"], f"{int(left) // 60}:{int(left) % 60:02d}", (150, 158), (255, 120, 110) if left < 60 else (235, 238, 245), shadow=False)
+    if has(w, "shrines"):
+        panel(surface, pygame.Rect(16, 154, 210, 34))
+        text(surface, fonts["s"], f"Shrines lit  {len(w.lit)}/{len(w.f.glades)}", (28, 162), shadow=False)
     if has(w, "near"):
         panel(surface, pygame.Rect(16, 110, 210, 38))
         text(surface, fonts["s"], "Warmth", (28, 120), shadow=False)
@@ -110,7 +125,21 @@ def draw_hud(surface, w, fonts, minimap, fov, t):
         minimap.draw(surface, w, fonts, t)
 
 
-def draw_recap(surface, w, rect, fonts):
+def draw_stamina(surface, w, fonts):
+    """Sprint stamina. Shown in BOTH conditions: it is feedback about your own controls, not information about the world."""
+    if w.stamina >= 0.999 and not w.exhausted:
+        return
+    W, H = surface.get_size()
+    bw, bh = 200, 12
+    x, y = 28, H - 26
+    panel(surface, pygame.Rect(x - 10, y - 20, bw + 20, bh + 28), 150)
+    text(surface, fonts["s"], "Out of breath" if w.exhausted else "Stamina", (x, y - 17), (255, 120, 110) if w.exhausted else (200, 210, 230), shadow=False)
+    pygame.draw.rect(surface, (50, 52, 60), (x, y, bw, bh), border_radius=5)
+    col = (240, 90, 90) if w.exhausted else (120, 190, 255) if w.stamina > 0.3 else (240, 170, 80)
+    pygame.draw.rect(surface, col, (x, y, int(bw * max(0.0, min(1.0, w.stamina))), bh), border_radius=5)
+
+
+def draw_recap(surface, w, rect, fonts, title="Your route (white dot = start)"):
     """End-of-round map: the forest, the route you walked, and where every lantern was (found = lit, missed = hollow)."""
     f = w.f
     panel(surface, rect, 205)
@@ -137,7 +166,7 @@ def draw_recap(surface, w, rect, fonts):
         else:
             pygame.draw.polygon(surface, (255, 169, 77), pts)
             pygame.draw.polygon(surface, (255, 255, 255), pts, 1)
-    text(surface, fonts["s"], "Your route (white dot = start)", (rect.x + 12, rect.bottom - 22), (170, 185, 210), shadow=False)
+    text(surface, fonts["s"], title, (rect.x + 12, rect.bottom - 22), (170, 185, 210), shadow=False)
 
 
 def draw_lantern_icon(surface, cx, cy, lit, s=1.0):

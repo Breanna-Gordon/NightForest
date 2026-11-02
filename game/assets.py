@@ -468,3 +468,242 @@ def stump(seed, w=120, h=110):
         gx = W * 0.1 + k * W * 0.12
         pygame.draw.line(s, (36, 64, 54), (gx, H * 0.97), (gx + rnd.uniform(-5, 5) * SS, H * 0.8), 2 * SS)
     return shrink(s, w, h)
+
+
+# ---------------------------------------------------------------- undergrowth (fills the forest floor) and fog
+def bush(seed, w=190, h=130):
+    rnd = random.Random(seed)
+    W, H = w * SS, h * SS
+    s = surf(W, H)
+    for _ in range(26):                                       # a clump of dark leafy lobes
+        x, y, r = W * rnd.uniform(0.18, 0.82), H * rnd.uniform(0.4, 0.8), rnd.uniform(0.1, 0.2) * W
+        c = rnd.choice(((22, 40, 38), (28, 50, 44), (18, 34, 34), (34, 58, 50)))
+        pygame.draw.circle(s, c, (int(x), int(y)), int(r))
+    for _ in range(40):                                       # leaf highlights catching the moon
+        x, y = W * rnd.uniform(0.2, 0.8), H * rnd.uniform(0.3, 0.75)
+        pygame.draw.circle(s, (44, 76, 66), (int(x), int(y)), rnd.randint(1, 3) * SS)
+    pygame.draw.rect(s, (10, 18, 20), (0, H * 0.86, W, H * 0.14))
+    for k in range(10):
+        gx = W * 0.08 + k * W * 0.09
+        pygame.draw.line(s, (36, 64, 54), (gx, H * 0.97), (gx + rnd.uniform(-5, 5) * SS, H * 0.82), 2 * SS)
+    return shrink(s, w, h)
+
+
+def fern(seed, w=170, h=120):
+    rnd = random.Random(seed)
+    W, H = w * SS, h * SS
+    s = surf(W, H)
+    for k in range(9):                                        # arching fronds
+        a = -2.6 + k * 0.4 + rnd.uniform(-0.1, 0.1)
+        ln = rnd.uniform(0.55, 0.9) * H
+        x0, y0 = W / 2, H * 0.95
+        pts = [(x0 + math.cos(a) * ln * t, y0 + math.sin(a) * ln * t * 1.0 + (t ** 2) * ln * 0.45) for t in [i / 10 for i in range(11)]]
+        pygame.draw.lines(s, (34, 70, 56), False, pts, 3 * SS)
+        for i in range(2, 10):
+            px, py = pts[i]
+            sz = (1 - i / 11) * 16 * SS
+            pygame.draw.line(s, (48, 94, 74), (px, py), (px + math.sin(a) * sz, py - math.cos(a) * sz * 0.6), 2 * SS)
+            pygame.draw.line(s, (48, 94, 74), (px, py), (px - math.sin(a) * sz, py + math.cos(a) * sz * 0.6), 2 * SS)
+    return shrink(s, w, h)
+
+
+def bramble(seed, w=170, h=120):
+    rnd = random.Random(seed)
+    W, H = w * SS, h * SS
+    s = surf(W, H)
+    def twig(x, y, a, ln, depth):
+        if depth == 0 or ln < 6 * SS:
+            return
+        x2, y2 = x + math.cos(a) * ln, y + math.sin(a) * ln
+        pygame.draw.line(s, (40, 30, 30), (x, y), (x2, y2), max(SS, int(depth * 1.5 * SS)))
+        if rnd.random() < 0.7:
+            pygame.draw.line(s, (88, 70, 66), (x2, y2), (x2 + math.cos(a + 1.5) * 6 * SS, y2 + math.sin(a + 1.5) * 6 * SS), SS)
+        twig(x2, y2, a + rnd.uniform(-0.7, 0.7), ln * 0.78, depth - 1)
+        if rnd.random() < 0.6:
+            twig(x2, y2, a + rnd.uniform(-1.2, 1.2), ln * 0.65, depth - 1)
+    for _ in range(6):
+        twig(W * rnd.uniform(0.2, 0.8), H * 0.96, -1.57 + rnd.uniform(-0.9, 0.9), H * 0.26, 5)
+    return shrink(s, w, h)
+
+
+def fog_puff(size=256):
+    """A soft, round, puffy cloud of mist (several overlapping lobes)."""
+    s = surf(size, size)
+    rnd = random.Random(3)
+    lobes = [(0.5, 0.5, 0.42)] + [(0.5 + rnd.uniform(-0.2, 0.2), 0.5 + rnd.uniform(-0.18, 0.18), rnd.uniform(0.22, 0.3)) for _ in range(6)]
+    for (cx, cy, r) in lobes:
+        R = int(r * size)
+        for rr in range(R, 0, -2):
+            k = (1 - rr / R) ** 1.1
+            pygame.draw.circle(s, (92, 112, 146, int(150 * k)), (int(cx * size), int(cy * size)), rr)
+    return s
+
+
+def altar(w=300, h=360):
+    """The Heart of the forest: a stone pedestal with six lantern niches and a bowl of light."""
+    W, H = w * SS, h * SS
+    s = surf(W, H)
+    stone, dark, lite = (84, 92, 110), (46, 52, 68), (126, 138, 164)
+    _halo(s, W / 2, H * 0.3, W * 0.4, (255, 190, 110), 50)
+    for i, (x0, y0, x1) in enumerate(((0.08, 0.93, 0.92), (0.16, 0.86, 0.84), (0.24, 0.79, 0.76))):     # steps
+        pygame.draw.rect(s, stone if i % 2 == 0 else dark, (W * x0, H * y0, W * (x1 - x0), H * 0.07))
+    pygame.draw.rect(s, dark, (W * 0.36, H * 0.24, W * 0.28, H * 0.55))
+    pygame.draw.rect(s, stone, (W * 0.38, H * 0.24, W * 0.24, H * 0.55))
+    pygame.draw.line(s, lite, (W * 0.39, H * 0.25), (W * 0.39, H * 0.78), 2 * SS)
+    pygame.draw.polygon(s, dark, [(W * 0.28, H * 0.26), (W * 0.72, H * 0.26), (W * 0.64, H * 0.17), (W * 0.36, H * 0.17)])     # the bowl
+    pygame.draw.ellipse(s, (30, 26, 28), (W * 0.3, H * 0.21, W * 0.4, H * 0.07))
+    for k in range(6):                                                                                            # niches (lit in the renderer)
+        nx = W * (0.405 + 0.038 * (k % 3)) if k < 3 else W * (0.405 + 0.038 * (k - 3))
+        ny = H * (0.36 if k < 3 else 0.5)
+        pygame.draw.rect(s, (24, 22, 28), (nx, ny, W * 0.028, H * 0.06), border_radius=2 * SS)
+    for k in range(9):
+        gx = W * 0.06 + k * W * 0.1
+        pygame.draw.line(s, (36, 64, 54), (gx, H * 0.97), (gx + (k % 3 - 1) * 5 * SS, H * 0.88), 2 * SS)
+    return shrink(s, w, h)
+
+
+# ---------------------------------------------------------------- set pieces: signs that people were here
+def _rim(s, pts, col=(120, 134, 160)):
+    pygame.draw.lines(s, col, False, pts, 2 * SS)
+
+
+def broken_truck(w=430, h=230):
+    """A rusted pickup, nose down, one wheel gone, windscreen smashed."""
+    W, H = w * SS, h * SS
+    s = surf(W, H)
+    body, dark, rust = (62, 70, 74), (34, 38, 44), (96, 62, 44)
+    gy = H * 0.9
+    pygame.draw.ellipse(s, (14, 20, 20), (W * 0.06, gy - H * 0.04, W * 0.88, H * 0.1))                      # shadow on the ground
+    pygame.draw.polygon(s, body, [(W * 0.05, gy - H * 0.2), (W * 0.05, gy - H * 0.42), (W * 0.45, gy - H * 0.44), (W * 0.52, gy - H * 0.7), (W * 0.78, gy - H * 0.72), (W * 0.84, gy - H * 0.44), (W * 0.96, gy - H * 0.42), (W * 0.96, gy - H * 0.16)])
+    pygame.draw.polygon(s, dark, [(W * 0.05, gy - H * 0.2), (W * 0.05, gy - H * 0.42), (W * 0.45, gy - H * 0.44), (W * 0.52, gy - H * 0.7), (W * 0.78, gy - H * 0.72), (W * 0.84, gy - H * 0.44), (W * 0.96, gy - H * 0.42), (W * 0.96, gy - H * 0.16)], 2 * SS)
+    pygame.draw.polygon(s, (20, 26, 34), [(W * 0.55, gy - H * 0.67), (W * 0.76, gy - H * 0.69), (W * 0.8, gy - H * 0.46), (W * 0.51, gy - H * 0.45)])   # window
+    for (x0, y0, x1, y1) in ((0.6, 0.66, 0.7, 0.5), (0.7, 0.68, 0.62, 0.47), (0.66, 0.6, 0.78, 0.58)):          # cracks
+        pygame.draw.line(s, (150, 170, 190), (W * x0, gy - H * y0), (W * x1, gy - H * y1), SS)
+    pygame.draw.rect(s, dark, (W * 0.08, gy - H * 0.38, W * 0.38, H * 0.12))                                    # open bed, full of junk
+    for k in range(5):
+        pygame.draw.rect(s, (70, 56, 44), (W * (0.1 + 0.07 * k), gy - H * (0.46 + 0.04 * (k % 2)), W * 0.06, H * 0.1))
+    for _ in range(14):                                                                                          # rust blotches
+        x, y = W * random.Random(_).uniform(0.08, 0.92), gy - H * random.Random(_ + 40).uniform(0.2, 0.62)
+        pygame.draw.circle(s, rust, (int(x), int(y)), random.Random(_ + 9).randint(3, 9) * SS)
+    pygame.draw.circle(s, (16, 16, 18), (int(W * 0.26), int(gy - H * 0.14)), int(H * 0.15))                     # the wheels
+    pygame.draw.circle(s, (60, 62, 68), (int(W * 0.26), int(gy - H * 0.14)), int(H * 0.07))
+    pygame.draw.line(s, (50, 52, 58), (W * 0.72, gy - H * 0.08), (W * 0.9, gy + H * 0.02), 5 * SS)               # axle, wheel missing
+    pygame.draw.line(s, (120, 134, 160), (W * 0.05, gy - H * 0.42), (W * 0.45, gy - H * 0.44), 2 * SS)
+    pygame.draw.line(s, (120, 134, 160), (W * 0.52, gy - H * 0.7), (W * 0.78, gy - H * 0.72), 2 * SS)
+    for k in range(12):
+        gx = W * 0.04 + k * W * 0.08
+        pygame.draw.line(s, (36, 64, 54), (gx, gy + H * 0.02), (gx + (k % 3 - 1) * 5 * SS, gy - H * 0.1), 2 * SS)
+    return shrink(s, w, h)
+
+
+def tent(w=260, h=170):
+    """A collapsed camping tent."""
+    W, H = w * SS, h * SS
+    s = surf(W, H)
+    rnd = random.Random(4)
+    gy = H * 0.92
+    pts = [(W * 0.06, gy), (W * 0.2, gy - H * 0.4), (W * 0.42, gy - H * 0.62), (W * 0.5, gy - H * 0.35), (W * 0.7, gy - H * 0.55), (W * 0.94, gy)]
+    pygame.draw.polygon(s, (88, 78, 62), pts)
+    pygame.draw.polygon(s, (50, 44, 36), pts, 2 * SS)
+    for _ in range(5):
+        x = rnd.uniform(W * 0.2, W * 0.8)
+        pygame.draw.line(s, (60, 52, 42), (x, gy), (x + rnd.uniform(-20, 20) * SS, gy - H * rnd.uniform(0.2, 0.5)), 3 * SS)
+    pygame.draw.line(s, (130, 118, 96), (W * 0.42, gy - H * 0.62), (W * 0.2, gy - H * 0.4), 2 * SS)
+    pygame.draw.line(s, (150, 140, 120), (W * 0.42, gy - H * 0.62), (W * 0.46, gy - H * 0.95), 3 * SS)           # a broken pole
+    return shrink(s, w, h)
+
+
+def campfire(w=150, h=90):
+    W, H = w * SS, h * SS
+    s = surf(W, H)
+    for k in range(9):
+        a = k / 9 * 6.283
+        pygame.draw.circle(s, (70, 74, 84), (int(W / 2 + math.cos(a) * W * 0.3), int(H * 0.7 + math.sin(a) * H * 0.14)), 7 * SS)
+    pygame.draw.ellipse(s, (18, 16, 16), (W * 0.26, H * 0.58, W * 0.48, H * 0.24))
+    for dx in (-0.1, 0.0, 0.1):
+        pygame.draw.line(s, (40, 30, 26), (W * (0.5 + dx), H * 0.75), (W * (0.5 - dx * 1.5), H * 0.45), 4 * SS)
+    pygame.draw.circle(s, (255, 120, 40), (int(W * 0.5), int(H * 0.68)), 4 * SS)
+    return shrink(s, w, h)
+
+
+def well(w=190, h=220):
+    W, H = w * SS, h * SS
+    s = surf(W, H)
+    gy = H * 0.94
+    pygame.draw.rect(s, (88, 94, 106), (W * 0.2, gy - H * 0.36, W * 0.6, H * 0.36))
+    for r in range(4):
+        for c in range(4):
+            pygame.draw.rect(s, (60, 66, 78), (W * (0.2 + 0.15 * c) + (r % 2) * W * 0.07, gy - H * (0.09 * (r + 1)), W * 0.13, H * 0.08), 1 * SS)
+    pygame.draw.ellipse(s, (12, 16, 22), (W * 0.2, gy - H * 0.42, W * 0.6, H * 0.12))
+    pygame.draw.rect(s, (52, 40, 32), (W * 0.2, gy - H * 0.82, W * 0.05, H * 0.46))
+    pygame.draw.rect(s, (52, 40, 32), (W * 0.75, gy - H * 0.82, W * 0.05, H * 0.46))
+    pygame.draw.polygon(s, (60, 46, 38), [(W * 0.12, gy - H * 0.8), (W * 0.5, gy - H * 0.98), (W * 0.88, gy - H * 0.8)])      # a tilted little roof
+    pygame.draw.line(s, (130, 112, 90), (W * 0.5, gy - H * 0.86), (W * 0.52, gy - H * 0.5), 2 * SS)
+    pygame.draw.rect(s, (70, 56, 44), (W * 0.48, gy - H * 0.52, W * 0.07, H * 0.07))
+    return shrink(s, w, h)
+
+
+def scarecrow(w=130, h=270):
+    W, H = w * SS, h * SS
+    s = surf(W, H)
+    gy = H * 0.96
+    pygame.draw.line(s, (62, 48, 38), (W * 0.5, gy), (W * 0.5, H * 0.2), 5 * SS)
+    pygame.draw.line(s, (62, 48, 38), (W * 0.12, H * 0.32), (W * 0.88, H * 0.28), 5 * SS)
+    pygame.draw.polygon(s, (60, 70, 58), [(W * 0.3, H * 0.3), (W * 0.7, H * 0.28), (W * 0.76, H * 0.6), (W * 0.5, H * 0.66), (W * 0.24, H * 0.6)])    # ragged coat
+    for k in range(5):
+        pygame.draw.line(s, (60, 70, 58), (W * (0.28 + 0.1 * k), H * 0.6), (W * (0.26 + 0.1 * k), H * 0.72), 3 * SS)
+    pygame.draw.circle(s, (150, 132, 96), (int(W * 0.5), int(H * 0.17)), int(W * 0.15))
+    pygame.draw.polygon(s, (36, 34, 40), [(W * 0.28, H * 0.12), (W * 0.72, H * 0.12), (W * 0.62, H * 0.0), (W * 0.38, H * 0.0)])
+    pygame.draw.circle(s, (20, 20, 20), (int(W * 0.45), int(H * 0.18)), 3 * SS)
+    pygame.draw.circle(s, (20, 20, 20), (int(W * 0.55), int(H * 0.18)), 3 * SS)
+    for x in (0.12, 0.88):
+        for k in range(4):
+            pygame.draw.line(s, (170, 150, 90), (W * x, H * 0.29), (W * x + (k - 1.5) * 4 * SS, H * 0.38), 2 * SS)
+    return shrink(s, w, h)
+
+
+def signpost(w=130, h=210):
+    W, H = w * SS, h * SS
+    s = surf(W, H)
+    gy = H * 0.96
+    pygame.draw.polygon(s, (56, 44, 36), [(W * 0.46, gy), (W * 0.47, H * 0.1), (W * 0.54, H * 0.1), (W * 0.56, gy)])
+    pygame.draw.polygon(s, (74, 60, 48), [(W * 0.54, H * 0.14), (W * 0.9, H * 0.18), (W * 0.96, H * 0.3), (W * 0.54, H * 0.28)])
+    pygame.draw.polygon(s, (74, 60, 48), [(W * 0.46, H * 0.36), (W * 0.1, H * 0.4), (W * 0.05, H * 0.5), (W * 0.46, H * 0.5)])
+    for y in (0.2, 0.24, 0.43, 0.46):
+        pygame.draw.line(s, (40, 32, 28), (W * (0.6 if y < 0.3 else 0.16), H * y), (W * (0.86 if y < 0.3 else 0.4), H * y), SS)   # worn, unreadable
+    for k in range(5):
+        gx = W * 0.25 + k * W * 0.13
+        pygame.draw.line(s, (36, 64, 54), (gx, gy + 2 * SS), (gx + (k % 3 - 1) * 4 * SS, gy - 20 * SS), 2 * SS)
+    return shrink(s, w, h)
+
+
+def crates(w=150, h=110):
+    W, H = w * SS, h * SS
+    s = surf(W, H)
+    gy = H * 0.94
+    for (x, y, sz) in ((0.1, 0.0, 0.5), (0.45, 0.0, 0.42), (0.28, 0.46, 0.4)):
+        bx, by, bw = W * x, gy - H * (y + 0.55 * sz / 0.5), W * sz
+        pygame.draw.rect(s, (82, 64, 46), (bx, by, bw, bw * 0.9))
+        pygame.draw.rect(s, (46, 36, 28), (bx, by, bw, bw * 0.9), 2 * SS)
+        pygame.draw.line(s, (46, 36, 28), (bx, by), (bx + bw, by + bw * 0.9), 2 * SS)
+        pygame.draw.line(s, (46, 36, 28), (bx + bw, by), (bx, by + bw * 0.9), 2 * SS)
+    return shrink(s, w, h)
+
+
+def note_sprite(w=60, h=40):
+    W, H = w * SS, h * SS
+    s = surf(W, H)
+    pygame.draw.polygon(s, (226, 214, 176), [(W * 0.18, H * 0.8), (W * 0.26, H * 0.2), (W * 0.82, H * 0.28), (W * 0.76, H * 0.86)])
+    for k in range(4):
+        pygame.draw.line(s, (120, 104, 78), (W * 0.3, H * (0.34 + 0.12 * k)), (W * 0.72, H * (0.38 + 0.12 * k)), SS)
+    return shrink(s, w, h)
+
+
+def flask_sprite(w=50, h=70):
+    W, H = w * SS, h * SS
+    s = surf(W, H)
+    pygame.draw.ellipse(s, (255, 170, 70), (W * 0.2, H * 0.38, W * 0.6, H * 0.55))
+    pygame.draw.rect(s, (255, 214, 140), (W * 0.4, H * 0.14, W * 0.2, H * 0.28))
+    pygame.draw.rect(s, (92, 64, 40), (W * 0.36, H * 0.06, W * 0.28, H * 0.1))
+    pygame.draw.ellipse(s, (255, 244, 210), (W * 0.3, H * 0.5, W * 0.14, H * 0.2))
+    return shrink(s, w, h)

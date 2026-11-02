@@ -6,8 +6,8 @@ Run in a browser:    pygbag .
 Flow (the researcher runs it, the participant plays):
   setup  -> researcher types the participant ID (P01, P02, ...). The HUD order and map order come from the
             counterbalancing table in config.SCHEDULE. The participant never chooses the condition.
-  brief  -> participant sees the story, goal and controls (identical in both conditions). P = practice, Enter = start.
-  play   -> one recorded round (HUD shown or hidden, on map A or B).
+  brief  -> participant sees the goal and controls (identical in both conditions). P = practice, Enter = start.
+  play   -> one recorded round (HUD with or without the mini-map, on map A or B).
   end    -> stats. The researcher gives the post-test questionnaires here, then presses Enter.
   (round 2 repeats brief/play/end with the other HUD condition and the other map)  ->  done.
 
@@ -27,10 +27,9 @@ from game.render import Renderer
 from game.world import World
 
 ROUNDS = 2
-STORY = ["The village lanterns have been stolen and the forest has gone dark.",
-         "Find all {n} lanterns before the shadow wears you down.",
-         "The shadow is slow, but it never stops."]
-HUD_NAME = {"full": "Full on-screen HUD", "world": "HUD built into the world"}   # researcher-only labels
+GOAL = ["Find all {n} lost lanterns before the time runs out.",
+        "A shadow is hunting you. Keep away from it."]
+HUD_NAME = C.HUD_LABELS   # researcher-only labels
 
 
 def wrap(msg, font, width):
@@ -70,13 +69,14 @@ class App:
         self.mouse_look = False
         self.started = ""
         self.t = 0.0
-        self.backdrop = World(self.forests["P"], "full", practice=True)
+        self.backdrop = World(self.forests["P"], "with", practice=True)
         self.keys_override = None                           # used by automatic tests
         self.set_participant(self.pid)
 
     # ---- participant / condition handling
     def set_participant(self, pid):
         self.pid = pid
+        self.history = []                                   # (hud, world) of each finished recorded round, for the final side-by-side screen
         self.schedule = C.SCHEDULE[(participant_number(self.pid) - 1) % len(C.SCHEDULE)]
         self.rnd = 0
 
@@ -183,8 +183,13 @@ class App:
                 strafe=(1 if self.pressed(pygame.K_e) else 0) - (1 if self.pressed(pygame.K_q) else 0),
                 turn=((1 if self.pressed(pygame.K_d, pygame.K_RIGHT) else 0) - (1 if self.pressed(pygame.K_a, pygame.K_LEFT) else 0)) * C.TURN_SPEED,
                 sprint=self.pressed(pygame.K_LSHIFT, pygame.K_RSHIFT),
-                mouse_turn=pygame.mouse.get_rel()[0] * C.MOUSE_SENSITIVITY if self.mouse_look else 0.0,
+                interact=self.pressed(pygame.K_f),
+                mouse_turn=0.0,
             )
+            if self.mouse_look:
+                dx, dy = pygame.mouse.get_rel()
+                ctl["mouse_turn"] = dx * C.MOUSE_SENSITIVITY
+                ctl["mouse_pitch"] = -dy * C.MOUSE_PITCH_SENS
             w.update(dt, ctl)
             self.audio.whisper(w.shadow_close ** 1.4 * 0.55 if "cold" in w.flags else 0.0)
             for name, vol, pan in w.events:
@@ -196,6 +201,7 @@ class App:
                     w._logged = True
                     if not self.practice:
                         self.log_round(w)
+                        self.history.append((self.cond()[0], w))
                 if w.phase == "won" and w.fin_t < 2.8:      # the forest lights up before the end screen
                     return
                 self.release_mouse()
@@ -231,7 +237,7 @@ class App:
             HUD.text(s, F["s"], "Counterbalanced order for this participant:", (W // 2 - 240, 234), (150, 165, 195), shadow=False)
             for i, (hd, mp) in enumerate(sched):
                 HUD.text(s, F["m"], f"Round {i + 1}:  {HUD_NAME[hd]}   on map {mp}", (W // 2 - 240, 264 + i * 36), (255, 214, 160))
-            HUD.text(s, F["s"], "Post-test questionnaires after EACH round. Pre-test (demographics) once, before Round 1.", (W // 2 - 240, 338), (200, 205, 220), shadow=False)
+            HUD.text(s, F["s"], "Questionnaire (Codetta) after EACH round. Pre-test questions once, before Round 1.", (W // 2 - 240, 338), (200, 205, 220), shadow=False)
             HUD.text(s, F["s"], "Participant number n uses row (n-1) mod 4 of the counterbalancing table in config.py.", (W // 2, H - 60), (130, 145, 175), "midtop", False)
         elif self.state in ("brief", "done"):
             self.draw_backdrop(165)
@@ -241,23 +247,16 @@ class App:
                 HUD.text(s, F["m"], "Please tell the researcher you have finished.", (W // 2, 250), (190, 200, 222), "midtop")
                 HUD.text(s, F["s"], "Researcher: Enter returns to setup for the next participant.", (W // 2, H - 40), (130, 145, 175), "midtop", False)
                 return
-            y = 84
-            for line in STORY:
+            y = 110
+            for line in GOAL:
                 HUD.text(s, F["m"], line.format(n=C.MAP["lanterns"]), (W // 2, y), (200, 208, 230), "midtop")
-                y += 30
-            hud, _ = self.cond()
-            HUD.panel(s, pygame.Rect(W // 2 - 330, 184, 660, 92), 170)
-            HUD.text(s, F["m"], f"Round {self.rnd + 1} of {ROUNDS}", (W // 2, 190), (255, 214, 160), "midtop")
-            for k, line in enumerate(["W / S  walk     A / D  turn     Q / E  sidestep     Hold Shift  sprint (you get out of breath)",
-                                      "M  mouse look     O  sound on / off     Your torch shrinks when the shadow is near."]):
-                HUD.text(s, F["s"], line, (W // 2, 222 + k * 22), (220, 225, 238), "midtop", False)
-            ly = 292
-            HUD.text(s, F["s"], "In this round the game tells you:", (W // 2 - 330, ly), (255, 214, 160), shadow=False)
-            ly += 24
-            for item in HUD.LEGEND[hud]:
-                for j, seg in enumerate(wrap(item, F["s"], 640)):
-                    HUD.text(s, F["s"], ("-  " if j == 0 else "    ") + seg, (W // 2 - 330, ly), (205, 212, 230), shadow=False)
-                    ly += 20
+                y += 32
+            HUD.panel(s, pygame.Rect(W // 2 - 330, 200, 660, 130), 170)
+            HUD.text(s, F["m"], f"Round {self.rnd + 1} of {ROUNDS}", (W // 2, 210), (255, 214, 160), "midtop")
+            for k, line in enumerate(["W / S  walk        A / D  turn        Q / E  sidestep",
+                                      "Hold Shift  sprint (you get out of breath)",
+                                      "M  mouse look (left, right, up, down)     O  sound on / off"]):
+                HUD.text(s, F["s"], line, (W // 2, 248 + k * 26), (220, 225, 238), "midtop", False)
             HUD.text(s, F["m"], "P  practice round (not recorded)          Enter  begin Round " + str(self.rnd + 1), (W // 2, H - 100), (255, 214, 160), "midtop")
             HUD.text(s, F["s"], "Headphones recommended.   Researcher: F2 returns to setup.", (W // 2, H - 56), (130, 145, 175), "midtop", False)
         else:
@@ -277,13 +276,28 @@ class App:
                               "timeUp": ("The night ran out", "The shadow is still out there.")}["won" if won else w.result if w.result in ("caught", "timeUp") else "timeUp"]
                 HUD.text(s, F["l"], title, (W // 2, 22), (255, 224, 170) if won else (235, 238, 248), "midtop")
                 HUD.text(s, F["m"], sub, (W // 2, 76), (190, 200, 222), "midtop", False)
-                HUD.draw_recap(s, w, pygame.Rect(40, 118, 510, 340), F)
-                px0 = 580
+                if not self.practice and self.rnd + 1 >= ROUNDS and len(self.history) >= ROUNDS:
+                    # after the last round: both rounds side by side, so the participant can compare them (nothing follows, so it cannot affect the study)
+                    HUD.text(s, F["m"], "Your two rounds", (W // 2, 106), (255, 214, 160), "midtop")
+                    for i, (hd, wr) in enumerate(self.history[:ROUNDS]):
+                        rect = pygame.Rect(30 + i * 460, 140, 440, 262)
+                        HUD.draw_recap(s, wr, rect, F, f"Round {i + 1}: {HUD_NAME[hd]}")
+                        line = f"Lanterns {wr.found}/{wr.total}     Time {int(wr.t) // 60}:{int(wr.t) % 60:02d}     Shadow hits {wr.hits}"
+                        HUD.text(s, F["s"], line, (rect.centerx, rect.bottom + 8), (225, 230, 242), "midtop", False)
+                    HUD.text(s, F["m"], f"Round {self.rnd + 1} of {ROUNDS} complete. Please tell the researcher.", (W // 2, H - 76), (255, 214, 160), "midtop")
+                    HUD.text(s, F["s"], "Researcher: give the post-round questionnaire, then press Enter.", (W // 2, H - 42), (160, 172, 198), "midtop", False)
+                    return
+                show_recap = C.RECAP or self.practice or self.rnd + 1 >= ROUNDS     # not after round 1: it would show the no-map group a map before round 2
+                if show_recap:
+                    HUD.draw_recap(s, w, pygame.Rect(40, 118, 510, 340), F)
+                px0 = 580 if show_recap else W // 2 - 170
                 HUD.panel(s, pygame.Rect(px0, 118, 340, 340), 205)
                 HUD.text(s, F["s"], f"Lanterns found: {w.found} of {w.total}", (px0 + 16, 130), (255, 214, 160), shadow=False)
                 for i in range(w.total):
-                    HUD.draw_lantern_icon(s, px0 + 34 + i * 54, 188, i < w.found)
+                    HUD.draw_lantern_icon(s, px0 + 30 + i * min(54, 290 // max(1, w.total - 1)), 188, i < w.found, 0.85 if w.total > 6 else 1.0)
                 stats = [("Time", f"{w.t:.0f} s"), ("Shadow hits", f"{w.hits}"), ("Distance walked", f"{w.dist:.0f} tiles"), ("Health left", f"{max(0, w.health):.0f}%")]
+                if C.EXTRAS:
+                    stats.append(("Pages / oil flasks", f"{w.notes_read}/6   {w.flasks_used}/4"))
                 for k, (lab, val) in enumerate(stats):
                     y = 240 + k * 40
                     HUD.text(s, F["m"], lab, (px0 + 16, y), (170, 185, 210), shadow=False)

@@ -97,6 +97,14 @@ class Audio:
             creak.append((lp * 3.0 * (0.5 + 0.5 * math.sin(2 * math.pi * (14 + 10 * t) * t))) * math.sin(math.pi * t / 1.1) * 0.5)
         self.sounds["creak"] = self._snd(creak)
         self.sounds["snap"] = self._snd([rnd.uniform(-1, 1) * math.exp(-i / R * 45) * 0.5 for i in range(n(0.25))])
+        self.sounds["hum"] = self._snd([math.sin(2 * math.pi * (180 + 160 * (i / R) / 1.5) * i / R) * math.sin(math.pi * min(1.0, i / R / 1.5)) * 0.35 for i in range(n(1.5))])   # rises while you relight
+        self.sounds["shrine"] = self._snd([(math.sin(2 * math.pi * 196 * i / R) * 0.6 + math.sin(2 * math.pi * 392 * i / R) * 0.25 + math.sin(2 * math.pi * 294 * i / R) * 0.2) * math.exp(-i / R * 1.6) * 0.55 for i in range(n(2.0))])
+        lp, sg = 0.0, []
+        for i in range(n(2.6)):                                   # the fog surges: a low swelling rumble
+            t = i / R
+            lp += (rnd.uniform(-1, 1) - lp) * 0.02
+            sg.append(lp * 7.0 * math.sin(math.pi * t / 2.6) + math.sin(2 * math.pi * 48 * t) * 0.2 * math.sin(math.pi * t / 2.6))
+        self.sounds["surge"] = self._snd(sg)
         self._amb_t = 8.0
         self._wind = None
         self._whisper = None
